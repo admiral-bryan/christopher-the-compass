@@ -19,6 +19,8 @@ import { initInjectDNS } from './inject-dns.js';
 import { initTestCookie } from './test-cookie.js';
 import { renderForceLoadUI } from './force-load.js';
 import { initSettings, loadSettingsIntoUI } from './settings.js';
+import { initTransact } from './transact.js';
+import { initForceCandidate } from './force-candidate.js';
 
 document.addEventListener('DOMContentLoaded', async () => {
   // 1. Initialize storage defaults
@@ -31,7 +33,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   });
 
-  // 3. Register all feature event listeners FIRST
+  // 3. Register all audit & diagnostic feature event listeners
   initPropertyLink();
   initCheckTargeting();
   initCheckAdblock();
@@ -44,11 +46,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   initCheckClientProtect();
 
   // 4. Register Dev Tools & Utility listeners
+  initForceCandidate();
   initServingDomain();
   initInjectDNS();
   initTestCookie();
   renderForceLoadUI();
   initSettings();
+  initTransact();
 
   // 5. Load stored values into UI AFTER all listeners are attached
   await loadSettingsIntoUI();

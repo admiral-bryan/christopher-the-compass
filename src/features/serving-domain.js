@@ -2,89 +2,155 @@ import { showView } from '../core/navigation.js';
 import { updateStatus, getActiveTab } from '../core/utils.js';
 
 export const initServingDomain = () => {
-  const runScan = async () => {
-    const tab = await getActiveTab();
-    if (!tab || !tab.url || tab.url.startsWith('chrome://') || tab.url.startsWith('about:')) {
-      updateStatus("Cannot inspect serving domain on restricted browser pages.");
-      return;
+  document.getElementById('getServingDomainBtn')?.addEventListener('click', () => {
+    runScan();
+  });
+
+  document.getElementById('clearAllBlocksBtn')?.addEventListener('click', async () => {
+    try {
+      updateStatus("Clearing all active domain blocks...", "info");
+
+      const dynamicRules = await chrome.declarativeNetRequest.getDynamicRules();
+      const dynamicRuleIds = dynamicRules.map(r => r.id);
+
+      const sessionRules = await chrome.declarativeNetRequest.getSessionRules();
+      const sessionRuleIds = sessionRules.map(r => r.id);
+
+      if (dynamicRuleIds.length > 0) {
+        await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: dynamicRuleIds });
+      }
+
+      if (sessionRuleIds.length > 0) {
+        await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: sessionRuleIds });
+      }
+
+      const store = await chrome.storage.session.get(null);
+      const keysToRemove = Object.keys(store).filter(k => k.startsWith('blockedDomain_'));
+      if (keysToRemove.length > 0) {
+        await chrome.storage.session.remove(keysToRemove);
+      }
+
+      const totalCleared = dynamicRuleIds.length + sessionRuleIds.length;
+      if (totalCleared > 0) {
+        updateStatus(`Successfully removed ${totalCleared} blocking rule(s).`, "success");
+      } else {
+        updateStatus("No active domain blocks were found.", "info");
+      }
+
+      setTimeout(() => updateStatus(""), 3500);
+    } catch (err) {
+      console.error("Error clearing domain blocks:", err);
+      updateStatus(`Failed to clear blocks: ${err.message}`, "error");
     }
+  });
+};
 
-    updateStatus("Detecting Admiral Serving Domain...");
+const runScan = async () => {
+  const tab = await getActiveTab();
+  if (!tab || !tab.url || tab.url.startsWith('chrome://') || tab.url.startsWith('about:')) {
+    updateStatus("Cannot inspect serving domain on restricted browser pages.", "warning");
+    return;
+  }
 
-    chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      world: "MAIN",
-      func: () => {
-        const detectedDomains = new Set();
+  updateStatus("Detecting Admiral Serving Domain...", "info");
 
-        // 1. Scan script tags for getadmiral.com or forced scripts
-        const scripts = Array.from(document.querySelectorAll('script[src]'));
-        scripts.forEach(s => {
-          if (s.src.includes('getadmiral.com') || s.getAttribute('data-forced-by')) {
-            try { detectedDomains.add(new URL(s.src).hostname); } catch(e) {}
+  chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    world: "MAIN",
+    func: () => {
+      const detectedDomains = new Set();
+      const pageHost = window.location.hostname.replace(/^www\./, '');
+
+      // Exclude root publisher host, but ALLOW first-party CNAME subdomains (e.g. metrics.publisher.com)
+      const isValidServingHost = (hostname) => {
+        if (!hostname) return false;
+        const cleanHost = hostname.replace(/^www\./, '');
+        return cleanHost !== pageHost;
+      };
+
+      const tryAddUrl = (urlStr) => {
+        if (typeof urlStr !== 'string') return;
+        if (!urlStr.startsWith('http://') && !urlStr.startsWith('https://')) return;
+        try {
+          const parsed = new URL(urlStr);
+          if (isValidServingHost(parsed.hostname)) {
+            detectedDomains.add(parsed.hostname);
+          }
+        } catch (e) {}
+      };
+
+      // 1. Check Performance Timeline for Admiral script/beacon endpoints
+      if (window.performance) {
+        const resources = performance.getEntriesByType('resource');
+        resources.forEach(r => {
+          if (
+            r.initiatorType === 'script' &&
+            (/\/scripts\/[a-z0-9]+\/[a-z0-9]+\.js/i.test(r.name) || r.name.includes('/dist/') || r.name.includes('getadmiral.com'))
+          ) {
+            tryAddUrl(r.name);
           }
         });
+      }
 
-        // 2. Scan window.admiral internal objects (e.g. window.admiral.a / window.admiral.p)
+      // 2. Scan DOM <script> tags
+      if (detectedDomains.size === 0) {
+        const scripts = Array.from(document.querySelectorAll('script[src]'));
+        scripts.forEach(s => {
+          if (
+            s.src.includes('getadmiral.com') ||
+            s.getAttribute('data-forced-by') ||
+            /\/scripts\/[a-z0-9]+\/[a-z0-9]+\.js/i.test(s.src)
+          ) {
+            tryAddUrl(s.src);
+          }
+        });
+      }
+
+      // 3. Fallback: Scan window.admiral internal objects
+      if (detectedDomains.size === 0 && window.admiral) {
         const scanObjForUrls = (obj, depth = 0) => {
           if (!obj || typeof obj !== 'object' || depth > 3) return;
           for (const key in obj) {
             try {
               const val = obj[key];
-              if (typeof val === 'string' && (val.startsWith('http://') || val.startsWith('https://'))) {
-                detectedDomains.add(new URL(val).hostname);
+              if (typeof val === 'string') {
+                tryAddUrl(val);
               } else if (typeof val === 'object' && val !== null) {
-                // Look inside map keys (like { "https://dualping.com/...": true })
-                Object.keys(val).forEach(k => {
-                  if (k.startsWith('http://') || k.startsWith('https://')) {
-                    detectedDomains.add(new URL(k).hostname);
-                  }
-                });
+                Object.keys(val).forEach(k => tryAddUrl(k));
                 scanObjForUrls(val, depth + 1);
               }
-            } catch(e) {}
+            } catch (e) {}
           }
         };
 
-        if (window.admiral) {
-          scanObjForUrls(window.admiral.a || window.admiral.p || window.admiral);
-        }
-
-        // 3. Fallback: Check performance timeline for polymorphic script requests
-        if (detectedDomains.size === 0 && window.performance) {
-          const resources = performance.getEntriesByType('resource');
-          resources.forEach(r => {
-            if (r.name.includes('/dist/') || r.name.includes('admiral')) {
-              try { detectedDomains.add(new URL(r.name).hostname); } catch(e) {}
-            }
-          });
-        }
-
-        return Array.from(detectedDomains);
-      }
-    }, async (results) => {
-      if (chrome.runtime.lastError) {
-        updateStatus(`Access Error: ${chrome.runtime.lastError.message}`);
-        return;
+        scanObjForUrls(window.admiral.a || window.admiral.p || window.admiral);
       }
 
-      const domains = results?.[0]?.result || [];
-      const primaryDomain = domains[0];
+      return Array.from(detectedDomains);
+    }
+  }, async (results) => {
+    if (chrome.runtime.lastError) {
+      updateStatus(`Access Error: ${chrome.runtime.lastError.message}`, "error");
+      return;
+    }
 
-      if (!primaryDomain) {
-        updateStatus("Admiral serving domain not detected on active page.");
-        return;
-      }
+    const domains = results?.[0]?.result || [];
+    const primaryDomain = domains[0];
 
-      const sessionKey = `blockedDomain_${tab.id}`;
-      const store = await chrome.storage.session.get([sessionKey]);
-      const isBlocked = !!store[sessionKey];
+    if (!primaryDomain) {
+      updateStatus("Admiral serving domain not detected on active page.", "warning");
+      return;
+    }
 
-      renderResult(primaryDomain, isBlocked, tab.id);
-    });
-  };
+    // Clear "Detecting..." banner before showing results
+    updateStatus("");
 
-  document.getElementById('getServingDomainBtn')?.addEventListener('click', runScan);
+    // Check actual declarativeNetRequest rules so state is accurate across all tabs
+    const dynamicRules = await chrome.declarativeNetRequest.getDynamicRules();
+    const isBlocked = dynamicRules.some(r => r.condition?.urlFilter?.includes(primaryDomain));
+
+    renderResult(primaryDomain, isBlocked, tab.id);
+  });
 };
 
 const renderResult = (domain, isBlocked, tabId) => {
@@ -112,7 +178,7 @@ const renderResult = (domain, isBlocked, tabId) => {
 
   showView('result', html);
 
-  document.getElementById('resultBackToMenuBtn')?.addEventListener('click', () => showView('devToolsView'));
+  document.getElementById('resultBackToMenuBtn')?.addEventListener('click', () => showView('menu'));
 
   document.getElementById('toggleBlockBtn')?.addEventListener('click', async () => {
     const action = isBlocked ? 'unblockServingDomain' : 'blockServingDomain';
@@ -127,7 +193,7 @@ const renderResult = (domain, isBlocked, tabId) => {
         }
         renderResult(domain, !isBlocked, tabId);
       } else {
-        updateStatus(`Failed to update blocking rule: ${res?.error || 'Unknown error'}`);
+        updateStatus(`Failed to update blocking rule: ${res?.error || 'Unknown error'}`, "error");
       }
     });
   });

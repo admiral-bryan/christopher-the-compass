@@ -12,7 +12,7 @@
       <span>⚓</span>
       <span>CHRISTOPHER THE COMPASS</span>
     </div>
-    <span class="version-tag">v3.2</span>
+    <span class="version-tag">v3.3</span>
   </div>
 
   <div class="tab-bar">
@@ -79,6 +79,16 @@
 
       <!-- TAB 2: DEV TOOLS -->
       <div id="tab-devtools" class="tab-panel">
+        <div class="section-title">Force Candidate</div>
+        <div class="card-module">
+          <div class="form-group">
+            <label for="forceCandidateIdsInput">Candidate IDs (comma-separated)</label>
+            <input type="text" id="forceCandidateIdsInput" class="input-field" placeholder="e.g. 6b1adbeebdd7cf96ca60c8a3">
+          </div>
+          <button id="forceCandidateBtn" class="tool-btn feature-btn full-width-btn">
+            🎯 Force Candidate Display
+          </button>
+        </div>
         
         <!-- TEST UTILITIES -->
         <div class="section-title">Test Utilities</div>
@@ -101,10 +111,48 @@
             <button id="getServingDomainBtn" class="tool-btn full-width-btn feature-btn">
               🌐 Inspect Serving Domain
             </button>
-            <button id="injectDnsBtn" class="tool-btn full-width-btn feature-btn">
-              🔗 Inject Do Not Sell Link
+            <button id="clearAllBlocksBtn" class="tool-btn full-width-btn feature-btn" style="color: var(--red-accent); border-color: var(--border-color);">
+              🚫 Clear All Serving Domain Blocks
             </button>
           </div>
+        </div>
+
+        <!-- TRANSACT UTILITIES -->
+        <div class="section-title">Transact Utilities</div>
+        <div class="card-module">
+          <!-- Offer IDs Input -->
+          <div class="form-group">
+            <label for="transactOfferIdsInput">Offer IDs (comma-separated)</label>
+            <input type="text" id="transactOfferIdsInput" class="input-field" placeholder="e.g. offer_0001, offer_0002">
+          </div>
+
+          <!-- Return URL Input -->
+          <div class="form-group">
+            <label for="transactReturnUrlInput">Return URL (Optional)</label>
+            <input type="text" id="transactReturnUrlInput" class="input-field" placeholder="https://example.com/thank-you">
+          </div>
+
+          <!-- Custom Metadata Input -->
+          <div class="form-group">
+            <label for="transactMetadataInput">Metadata JSON (Optional)</label>
+            <input type="text" id="transactMetadataInput" class="input-field" placeholder='{"source":"compass_test"}'>
+          </div>
+
+          <!-- Toggles for Open in New Tab & Gift Mode -->
+          <div class="form-group" style="display: flex; gap: 12px; margin-bottom: 10px;">
+            <label style="display: flex; align-items: center; gap: 4px; font-size: 10px; cursor: pointer; text-transform: none;">
+              <input type="checkbox" id="transactOpenInNewTab"> Open in new tab
+            </label>
+            <label style="display: flex; align-items: center; gap: 4px; font-size: 10px; cursor: pointer; text-transform: none;">
+              <input type="checkbox" id="transactGiftMode"> Gift mode
+            </label>
+          </div>
+
+          <div class="grid" style="margin-bottom: 6px;">
+            <button id="transactSubscribeBtn" class="tool-btn feature-btn">💳 Subscribe</button>
+            <button id="transactLoginBtn" class="tool-btn feature-btn">🔑 Login</button>
+          </div>
+          <button id="transactManageBtn" class="tool-btn feature-btn full-width-btn">⚙️ Manage Account</button>
         </div>
 
       </div>
@@ -155,6 +203,11 @@
             <input type="text" id="dnsCustomCssInput" class="input-field" placeholder="e.g. color: #38bdf8; font-weight: bold; background: #000;">
           </div>
 
+          <!-- Action Button for Inject Do Not Sell Link -->
+          <button id="injectDnsBtn" class="tool-btn feature-btn full-width-btn" style="margin-top: 6px; margin-bottom: 8px; background-color: #f8fafc;">
+            🔗 Inject Do Not Sell Link
+          </button>
+
           <div id="settingsValidationMsg" class="validation-msg">Required fields must contain non-empty text strings.</div>
 
           <button id="saveSettingsBtn" class="primary-btn full-width-btn" style="margin-top: 10px;">Save Settings</button>
@@ -173,7 +226,7 @@
   </div>
 
   <div class="footer">
-    Compass v3.2
+    Compass v3.3
   </div>
 
   <!-- Entry point for feature scripts -->
